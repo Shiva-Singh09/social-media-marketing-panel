@@ -33,6 +33,7 @@ const PRESETS = [100, 250, 500, 1000, 2500, 5000];
 export default function AddFundsPage() {
   const { user, settings, refresh } = useAuth();
   const min = settings?.minCreditAmount ?? 50;
+  const paymentsEnabled = settings?.paymentsEnabled ?? false;
   const [amount, setAmount] = useState<string>("500");
   const [transactions, setTransactions] = useState<Txn[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,7 +68,9 @@ export default function AddFundsPage() {
       <div>
         <h1 className="text-2xl font-bold text-white">Add funds</h1>
         <p className="text-sm text-slate-400">
-          Top up your wallet securely with Razorpay — UPI, cards, netbanking &amp; wallets.
+          {paymentsEnabled
+            ? "Top up your wallet securely with Razorpay — UPI, cards, netbanking & wallets."
+            : "Wallet top-ups will be available once the payment gateway is configured."}
         </p>
       </div>
 
@@ -116,13 +119,18 @@ export default function AddFundsPage() {
 
           <PaymentButton
             amount={numericAmount}
-            disabled={invalid}
+            disabled={invalid || !paymentsEnabled}
             onSuccess={async () => {
               await refresh();
               setPage(1);
               await load();
             }}
           />
+          {!paymentsEnabled ? (
+            <p className="mt-2 text-sm text-amber-300">
+              Payments are not enabled yet. You can still browse services and manage your account.
+            </p>
+          ) : null}
 
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-slate-800 bg-slate-950/50 p-3 text-xs text-slate-400">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />

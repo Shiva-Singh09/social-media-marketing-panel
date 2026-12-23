@@ -79,6 +79,7 @@ export async function register() {
   } catch (error) {
      
     console.error("[startup] FATAL: seeding failed —", error);
+    throw error;
   }
 
   // Phase 2C-3: automatic order-worker execution. Starts a bounded, overlap-

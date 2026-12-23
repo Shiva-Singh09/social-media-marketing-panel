@@ -22,6 +22,7 @@ export type PublicSettings = {
   announcementText: string;
   supportEmail: string | null;
   maintenanceMode: boolean;
+  paymentsEnabled: boolean;
 };
 
 type AuthState = {

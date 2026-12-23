@@ -77,5 +77,8 @@ export function publicSettings(settings: ISiteSettings) {
     announcementText: settings.announcementText,
     supportEmail: settings.supportEmail,
     maintenanceMode: settings.maintenanceMode,
+    paymentsEnabled:
+      process.env.NODE_ENV !== "production" ||
+      Boolean(process.env.RAZORPAY_KEY_ID?.trim() && process.env.RAZORPAY_KEY_SECRET?.trim()),
   };
 }

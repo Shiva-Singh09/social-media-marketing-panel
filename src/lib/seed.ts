@@ -168,7 +168,7 @@ async function seedAdmin() {
 
   const passwordHash = await hashPassword(adminPassword);
 
-  // Try to create admin user; if already exists (unique email), just silently skip
+  // Create the configured administrator only if it does not already exist.
   try {
     await User.create({
       name: "Panel Admin",
@@ -179,12 +179,28 @@ async function seedAdmin() {
       creditBalance: 0,
     });
   } catch (error: any) {
-    // Ignore duplicate key error
+    // A concurrent app instance may have created the same bootstrap admin.
     if (error.code !== 11000) throw error;
+  }
+
+  const configuredAdmin = await User.findOne({ email: adminEmail, role: "admin" });
+  if (!configuredAdmin) {
+    throw new Error("The configured ADMIN_EMAIL account does not exist with the administrator role.");
+  }
+  const adminCount = await User.countDocuments({ role: "admin" });
+  if (adminCount !== 1) {
+    throw new Error(
+      `Expected exactly one administrator account (ADMIN_EMAIL); found ${adminCount}. ` +
+        "Consolidate administrator accounts before serving production traffic.",
+    );
   }
 }
 
 async function seedCatalogue() {
+  // The built-in catalogue is example data without live provider mappings.
+  // Never publish it in production; operators sync real services from admin.
+  if (process.env.NODE_ENV === "production") return;
+
   const existingCategories = await Category.findOne();
   if (existingCategories) return;
 

@@ -7,7 +7,8 @@
  *
  * Classification used by `.env.example`:
  *   REQUIRED in production  — MONGODB_URI, JWT_SECRET, ADMIN_EMAIL/ADMIN_PASSWORD,
- *                             ACCOUNT_ENCRYPTION_KEY, CRON_SECRET
+ *                             ACCOUNT_ENCRYPTION_KEY, CRON_SECRET, SMM_API_KEY,
+ *                             SMTP_HOST/SMTP_USER/SMTP_PASS
  *   OPTIONAL                — Razorpay keys (required only for live payments),
  *                             SMTP (required only for real email),
  *                             SMM_API_KEY (required only for live boosts/status),
@@ -95,6 +96,27 @@ function hasExplicit(name: string): boolean {
 export function validateProductionEnv(): string[] {
   if (!isProduction()) return [];
   const problems: string[] = [];
+  if (!process.env.MONGODB_URI?.trim()) problems.push("MONGODB_URI is missing (required in production).");
+  const adminEmail = process.env.ADMIN_EMAIL?.trim() ?? "";
+  if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail) || adminEmail.endsWith("@yourpanel.com")) {
+    problems.push("ADMIN_EMAIL must be configured with the real bootstrap administrator email.");
+  }
+  const adminPassword = process.env.ADMIN_PASSWORD ?? "";
+  if (adminPassword.length < 8) {
+    problems.push("ADMIN_PASSWORD is missing or shorter than 8 characters (required to bootstrap the administrator).");
+  }
+  const frontendUrl = process.env.FRONTEND_URL?.trim() ?? "";
+  if (!frontendUrl) {
+    problems.push("FRONTEND_URL is missing (required in production for account email links).");
+  } else {
+    try {
+      if (new URL(frontendUrl).protocol !== "https:") {
+        problems.push("FRONTEND_URL must use HTTPS in production.");
+      }
+    } catch {
+      problems.push("FRONTEND_URL must be a valid HTTPS URL.");
+    }
+  }
   const jwt = (process.env.JWT_SECRET ?? process.env.NEXTAUTH_SECRET)?.trim() ?? "";
   if (!jwt) problems.push("JWT_SECRET is missing (required in production).");
   else if (jwt.length < 32 || looksWeakSecret(jwt))
@@ -107,10 +129,25 @@ export function validateProductionEnv(): string[] {
     problems.push("CRON_SECRET is missing (required in production for /api/posts/process).");
   else if ((process.env.CRON_SECRET?.trim() ?? "").length < 32)
     problems.push("CRON_SECRET must be at least 32 characters long.");
+  if (!hasExplicit("SMM_API_KEY"))
+    problems.push("SMM_API_KEY is missing (required in production to process social-media orders).");
+  const smtpConfigured = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"].every(hasExplicit);
+  if (!smtpConfigured)
+    problems.push("SMTP_HOST, SMTP_USER, and SMTP_PASS are required in production for account verification and recovery emails.");
+  const smtpPort = process.env.SMTP_PORT?.trim();
+  if (smtpPort && (!/^\d+$/.test(smtpPort) || Number(smtpPort) < 1 || Number(smtpPort) > 65535))
+    problems.push("SMTP_PORT must be a valid TCP port.");
   // Razorpay: keys are optional overall (payments disabled without them), but a
   // webhook secret must never be implicitly derived in production.
   if (hasExplicit("RAZORPAY_KEY_ID") !== hasExplicit("RAZORPAY_KEY_SECRET"))
     problems.push("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must be set together.");
+  if (hasExplicit("RAZORPAY_KEY_ID") && !hasExplicit("NEXT_PUBLIC_RAZORPAY_KEY_ID"))
+    problems.push("NEXT_PUBLIC_RAZORPAY_KEY_ID is required when Razorpay is configured.");
+  if (
+    hasExplicit("NEXT_PUBLIC_RAZORPAY_KEY_ID") &&
+    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID?.trim() !== process.env.RAZORPAY_KEY_ID?.trim()
+  )
+    problems.push("NEXT_PUBLIC_RAZORPAY_KEY_ID must match RAZORPAY_KEY_ID.");
   if ((hasExplicit("RAZORPAY_KEY_ID") || hasExplicit("RAZORPAY_KEY_SECRET")) && !hasExplicit("RAZORPAY_WEBHOOK_SECRET"))
     problems.push("RAZORPAY_WEBHOOK_SECRET must be set explicitly in production (no fallback to the key secret).");
   return problems;
