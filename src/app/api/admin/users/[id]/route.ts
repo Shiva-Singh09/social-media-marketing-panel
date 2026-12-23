@@ -111,6 +111,9 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const target = await User.findById(id);
     if (!target) return fail("User not found", 404);
+    if (role === "admin" && target.role !== "admin") {
+      return fail("Administrator access can only be provisioned from the server environment", 403);
+    }
     if (String(target._id) === String(admin._id) && status === "blocked") {
       return fail("You cannot block your own admin account", 400);
     }

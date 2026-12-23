@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       // Deliberately generic — confirming that an email is already
       // registered lets an attacker enumerate real accounts.
       return fail(
-        "Unable to create an account with these details. If you already have an account, please sign in instead.",
+        "Unable to create an account with these details. If you have an account, please sign in instead.",
         200,
       );
     }

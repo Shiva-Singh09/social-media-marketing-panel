@@ -51,7 +51,18 @@ export function LoginForm() {
     toast.success("Welcome back!");
     const user = await refresh();
     const next = params.get("next");
-    router.push(next ?? (user?.role === "admin" ? "/admin/dashboard" : "/dashboard"));
+    let safeNext: string | null = null;
+    if (next) {
+      try {
+        const destination = new URL(next, window.location.origin);
+        if (destination.origin === window.location.origin) {
+          safeNext = `${destination.pathname}${destination.search}${destination.hash}`;
+        }
+      } catch {
+        // Ignore malformed redirect targets and use the role-based default.
+      }
+    }
+    router.push(safeNext ?? (user?.role === "admin" ? "/admin/dashboard" : "/dashboard"));
     router.refresh();
   };
 

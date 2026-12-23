@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
-import { CSRF_COOKIE, CSRF_HEADER, generateCsrfToken } from "@/lib/csrf";
+import {
+  CSRF_COOKIE,
+  CSRF_HEADER,
+  generateCsrfToken,
+  isValidCsrfRequest,
+} from "@/lib/csrf";
 
 const PROTECTED_PAGES = [
   "/dashboard",
@@ -77,11 +82,8 @@ function isSameOrigin(req: NextRequest, allowed: string[]): boolean {
       return false;
     }
   }
-  // No Origin/Referer at all — browsers always attach Origin on same-origin
-  // fetch/XHR calls with a mutating method (see MDN Fetch spec), so a request
-  // missing both is either a non-browser client or a stripped/forged header.
-  // We fall through to the CSRF double-submit cookie check below rather than
-  // rejecting outright, since that check is the authoritative guard.
+  // No Origin/Referer at all — mutating browser fetches attach Origin, so
+  // requests missing it are rejected along with invalid CSRF tokens.
   return false;
 }
 
@@ -138,14 +140,9 @@ export async function proxy(req: NextRequest) {
     const csrfHeader = req.headers.get(CSRF_HEADER);
     // A cross-origin attacker's script cannot read our cookie's value (same-
     // origin policy), so it can never make csrfHeader match existingCsrfCookie
-    // even though the cookie itself may ride along automatically. Requiring
-    // EITHER a verified same-origin Origin/Referer OR a matching CSRF token
-    // means a request is only accepted if it demonstrably came from code
-    // that could read this site's own cookies or set its own Origin header —
-    // i.e. our own frontend.
-    const csrfValid = Boolean(existingCsrfCookie) && csrfHeader === existingCsrfCookie;
-
-    if (!sameOrigin && !csrfValid) {
+    // even though the cookie itself may ride along automatically. Both the
+    // origin and token checks must pass before a browser mutation is accepted.
+    if (!isValidCsrfRequest(sameOrigin, existingCsrfCookie, csrfHeader)) {
       return NextResponse.json(
         { success: false, data: null, message: "Cross-origin request blocked" },
         { status: 403 },

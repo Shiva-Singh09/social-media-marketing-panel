@@ -51,7 +51,7 @@ const { POST: resendPost } = await import("@/app/api/auth/resend-verification/ro
 const { PUT: adminUsersPut, DELETE: adminUsersDelete } = await import("@/app/api/admin/users/[id]/route");
 const db = await import("@/db");
 const { hashSecurityToken } = await import("@/lib/security-tokens");
-const { resolve: hooksResolve } = await import("../module-hooks.mjs");
+const { resolve: hooksResolve } = await import("./module-hooks.mjs");
 // Real auth implementation (bypasses the "@/lib/auth" stub via relative path).
 const realAuth = await import("../src/lib/auth.ts");
 
@@ -69,6 +69,8 @@ function aliceUser(extra = {}) {
     role: "user",
     status: "active",
     emailVerified: true,
+    verificationToken: null,
+    verificationTokenExpires: null,
     sessionVersion: 0,
     creditBalance: 50,
     ...extra,
@@ -621,6 +623,16 @@ test("admin users PUT: the sole active admin cannot demote or block itself (409/
 
   // No audit rows may exist for refused mutations.
   assert.equal(db.__db().auditLogs.size, 0, "refused mutations must not be audited as successes");
+});
+
+test("admin users PUT: an admin cannot promote a customer into another admin", async () => {
+  seedUsers([aliceUser(), adminUser()]);
+  globalThis.__SMM_TEST__ = { admin: adminUser() };
+
+  const res = await adminPut(ALICE_ID, { role: "admin" });
+  assert.equal(res.status, 403);
+  assert.equal(res.body.success, false);
+  assert.equal(userByEmail("alice@example.test").role, "user");
 });
 
 test("admin users PUT: demoting an admin is allowed when a second active admin remains, and is audited", async () => {
