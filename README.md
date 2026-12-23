@@ -139,9 +139,9 @@ All responses use the envelope `{ success, data, message }`.
    `success`; an invalid signature marks it `failed`.
 5. `POST /api/payment/webhook` (`payment.captured`) credits the wallet if step 4 never happened.
 
-**Demo mode** — when `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are absent the panel simulates the
-checkout: the server signs its own receipt and the identical verification path runs, so the whole
-add-funds journey is testable without live keys.
+**Development only** — when Razorpay keys are absent, local development/test may simulate the
+checkout. Production never simulates payments: wallet top-ups are disabled until Razorpay is
+configured, and no credits can be created through the demo flow.
 
 ---
 
@@ -153,31 +153,28 @@ cp .env.example .env            # or edit the generated .env
 npm run dev                     # http://localhost:3000
 ```
 
-Seed data (admin, demo user, 6 categories, 15 services, site settings) is inserted automatically
-and idempotently on first boot (`src/lib/seed.ts`, triggered from `src/instrumentation.ts` and the
-auth routes).
+The configured administrator and site settings are created automatically on first boot. The
+development catalogue is example data; production does not seed it. In production, sync real
+provider services from the admin settings page before accepting orders. No demo customer account
+is seeded.
 
 ### Environment variables
 
 | Key | Required | Purpose |
 | --- | --- | --- |
-| `MONGODB_URI` | ✅ | MongoDB connection string |
-| `JWT_SECRET` | ✅ | JWT signing secret (256-bit recommended) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | ✅ | Bootstrap admin credentials (seeded on first boot) |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | — | Live Razorpay checkout (demo mode without them) |
-| `RAZORPAY_WEBHOOK_SECRET` | — | Webhook signature secret |
-| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | — | Public key used by the browser checkout |
+| `MONGODB_URI` | ✅ | MongoDB connection string (replica set required for financial transactions) |
+| `JWT_SECRET` | ✅ | Strong random JWT signing secret |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | ✅ | The single bootstrap administrator; no fallback credentials |
+| `ACCOUNT_ENCRYPTION_KEY` / `CRON_SECRET` | ✅ | Production encryption and scheduled-job secrets |
+| `SMM_API_KEY` | ✅ | Live provider API key for order fulfilment |
+| `SMTP_HOST` / `SMTP_USER` / `SMTP_PASS` | ✅ | Email verification and password recovery |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | — | Add only when enabling live checkout |
+| `RAZORPAY_WEBHOOK_SECRET` | — | Required when live Razorpay keys are configured |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | — | Must match `RAZORPAY_KEY_ID` when enabling checkout |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | "Continue with Google" |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | — | Password-reset emails |
-| `FRONTEND_URL` | — | Base URL used in emails |
-| `SEED_DEMO_USER` / `DEMO_EMAIL` / `DEMO_PASSWORD` | — | Optional demo account seeding |
-
-### Default accounts
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Admin | set via `ADMIN_EMAIL` / `ADMIN_PASSWORD` | configured by you |
-| Customer | set via `DEMO_EMAIL` / `DEMO_PASSWORD` | configured by you (₹500 starting balance) |
+| `FRONTEND_URL` | ✅ | Public HTTPS base URL used in email links |
+| `SMTP_PORT` | — | SMTP port (defaults to `587`) |
+| `TRUST_PROXY` | — | Set `true` only behind one trusted proxy; otherwise leave false |
 
 ---
 
@@ -186,10 +183,11 @@ auth routes).
 **MongoDB** — local (`mongodb://localhost:27017/smm_panel`) or a free Atlas cluster; set the
 `MONGODB_URI` in `.env`. Collections are created automatically on first write (or by `scripts/setup-mongodb.sh`).
 
-**Razorpay** — create a free account → *Settings → API Keys → Generate* → put the key id/secret in
-`.env`, expose the key id as `NEXT_PUBLIC_RAZORPAY_KEY_ID`, then add a webhook pointing at
-`https://your-domain/api/payment/webhook` for the `payment.captured` event and store its secret in
-`RAZORPAY_WEBHOOK_SECRET`.
+**Razorpay (later)** — production payment actions stay disabled until live credentials are
+configured. Once approved, add `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`,
+`NEXT_PUBLIC_RAZORPAY_KEY_ID` (same key id), and `RAZORPAY_WEBHOOK_SECRET` to the host environment,
+then redeploy and add the `payment.captured` webhook at
+`https://your-domain/api/payment/webhook`.
 
 **Google OAuth** — Google Cloud Console → *APIs & Services → Credentials → OAuth client ID (Web)* →
 authorised redirect URI `https://your-domain/api/auth/google/callback`.
@@ -198,9 +196,11 @@ authorised redirect URI `https://your-domain/api/auth/google/callback`.
 
 ## 🚢 Deployment
 
-Deploy to Vercel (or any Node host) and point `MONGODB_URI` at a managed MongoDB instance
-(Atlas / Railway / MongoLab — all have free tiers). Set the environment variables above, and the
-seed runs on first boot.
+Deploy to Vercel (or any Node host) and point `MONGODB_URI` at a managed MongoDB replica set
+(Atlas, for example). Configure the required production variables above, use HTTPS, then verify
+`/api/health` and the admin login before opening registration. Startup fails closed if required
+secrets are missing or if the database contains more than one administrator. The public login page
+is shared by customers and the administrator; there is no separate admin login link or hint.
 
 ## 📁 Project structure
 
