@@ -4,7 +4,7 @@
  * Auth: EITHER
  *   - an admin session (cookie/JWT), OR
  *   - the shared secret in the `x-cron-secret` header matching CRON_SECRET
- *     (for platform cron jobs like Vercel Cron / GitHub Actions schedules).
+ *     (for external schedulers that can send an authenticated HTTP POST).
  *
  * CSRF is intentionally not applicable: this route is called server-to-server
  * with a bearer-style secret, mirroring how /api/posts/process is exempted
@@ -13,7 +13,7 @@
  * Scope (Phase 2C-2A): pending-order provider submission recovery ONLY.
  * No status polling, no notifications.
  *
- * Example crontab entry:
+ * Example crontab entry (Vercel Cron invokes GET and is not directly compatible):
  *   * * * * * curl -s -X POST https://your-panel.com/api/orders/process \
  *             -H "x-cron-secret: $CRON_SECRET"
  */
@@ -39,7 +39,7 @@ function secretsMatch(candidate: string, expected: string): boolean {
 export async function POST(req: Request) {
   return handle(async () => {
     // --- Rate limit first (cheap, per IP for cron callers) ---
-    const limited = await limitOrFail(req, "smmProcess");
+    const limited = await limitOrFail(req, "ordersProcess");
     if (limited) return fail(limited, 429);
 
     // --- Authenticate: admin session OR x-cron-secret ---

@@ -90,6 +90,9 @@ export async function POST(req: Request) {
     } catch {
       return fail("Google token verification failed", 401);
     }
+    if (claims.email_verified !== true) {
+      return fail("Google account email is not verified", 403);
+    }
     if (!claims.email) return fail("Google account has no email", 400);
 
     const email = claims.email.toLowerCase();
@@ -105,6 +108,9 @@ export async function POST(req: Request) {
         lastLogin: new Date(),
       });
     } else {
+      if (user.googleId && user.googleId !== claims.sub) {
+        return fail("Unable to sign in with this Google account", 403);
+      }
       user.googleId = claims.sub;
       user.lastLogin = new Date();
       user.emailVerified = true;

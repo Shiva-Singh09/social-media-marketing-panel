@@ -14,9 +14,10 @@ import { ensureSeeded } from "@/lib/seed";
 export const dynamic = "force-dynamic";
 
 // GOOGLE_TOKEN_URL is a TEST-ONLY override (synthetic OAuth token servers).
-// Production always uses Google's token endpoint.
 const GOOGLE_TOKEN_ENDPOINT =
-  process.env.GOOGLE_TOKEN_URL ?? "https://oauth2.googleapis.com/token";
+  process.env.NODE_ENV === "test" && process.env.GOOGLE_TOKEN_URL
+    ? process.env.GOOGLE_TOKEN_URL
+    : "https://oauth2.googleapis.com/token";
 
 /**
  * Authorization-response processing for the hardened Google OAuth code flow.
@@ -115,6 +116,7 @@ async function processGoogleCallback(input: {
   const claims = await verifyGoogleIdToken(tokens.id_token, {
     nonce: transient.nonce,
   });
+  if (claims.email_verified !== true) throw new Error("Google account email is not verified");
   if (!claims.email) throw new Error("missing email claim");
   const email = claims.email.toLowerCase();
 
@@ -125,6 +127,9 @@ async function processGoogleCallback(input: {
       avatar: claims.picture ?? null, emailVerified: true, lastLogin: new Date(),
     });
   } else {
+    if (user.googleId && user.googleId !== claims.sub) {
+      throw new Error("Google account is already linked to a different identity");
+    }
     user.googleId = claims.sub;
     user.lastLogin = new Date();
     await user.save();

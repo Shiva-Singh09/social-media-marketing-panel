@@ -2,7 +2,7 @@ import { User } from "@/db";
 import { fail, handle, ok } from "@/lib/api";
 import { hashPassword } from "@/lib/auth";
 import { limitOrFail } from "@/lib/rate-limit";
-import { firstError, resetPasswordSchema } from "@/lib/validators";
+import { firstError, isStrongAdminPassword, resetPasswordSchema } from "@/lib/validators";
 import { hashSecurityToken } from "@/lib/security-tokens";
 
 export const dynamic = "force-dynamic";
@@ -19,13 +19,26 @@ export async function POST(req: Request) {
     if (!parsed.success) return fail(firstError(parsed.error), 422);
     const { token, password } = parsed.data;
 
+    const tokenFilter = {
+      $or: [
+        { resetPasswordToken: hashSecurityToken(token) },
+        { resetPasswordToken: token },
+      ],
+      resetPasswordExpires: { $gt: new Date() },
+    };
+    const candidate = await User.findOne(tokenFilter);
+    if (!candidate) return fail("This reset link is invalid or expired", 400);
+    if (candidate.role === "admin" && !isStrongAdminPassword(password, candidate.email)) {
+      return fail(
+        "Admin passwords must be at least 12 characters and use at least three character classes.",
+        422,
+      );
+    }
+
     const user = await User.findOneAndUpdate(
       {
-        $or: [
-          { resetPasswordToken: hashSecurityToken(token) },
-          { resetPasswordToken: token },
-        ],
-        resetPasswordExpires: { $gt: new Date() },
+        ...tokenFilter,
+        _id: candidate._id,
       },
       {
         $set: {

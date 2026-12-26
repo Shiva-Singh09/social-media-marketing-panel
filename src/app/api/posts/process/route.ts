@@ -4,13 +4,13 @@
  * Auth: EITHER
  *   - an admin session (cookie/JWT), OR
  *   - the shared secret in the `x-cron-secret` header matching CRON_SECRET
- *     (for platform cron jobs like Vercel Cron / GitHub Actions schedules).
+ *     (for external schedulers that can send an authenticated HTTP POST).
  *
  * CSRF is intentionally not applicable: this route is called server-to-server
  * with a bearer-style secret, mirroring how /api/payment/webhook is exempted
  * in src/proxy.ts — so it must be added to CSRF_EXEMPT_PREFIXES there.
  *
- * Example crontab entry:
+ * Example crontab entry (Vercel Cron invokes GET and is not directly compatible):
  *   * * * * * curl -s -X POST https://your-panel.com/api/posts/process \
  *             -H "x-cron-secret: $CRON_SECRET"
  */
