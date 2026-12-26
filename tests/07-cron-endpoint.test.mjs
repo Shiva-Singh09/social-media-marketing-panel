@@ -1,7 +1,7 @@
 /**
  * Phase 2C-3 — /api/orders/process cron authentication tests.
  *
- * Runs WITHOUT MongoDB (project convention): rate limiting for "smmProcess"
+ * Runs WITHOUT MongoDB (project convention): rate limiting for "ordersProcess"
  * fails open without the store, and an authenticated call surfaces the DB
  * error via handle() (500) — which proves the request PASSED authentication
  * and reached the worker (an auth failure would be 401/403/503 instead).

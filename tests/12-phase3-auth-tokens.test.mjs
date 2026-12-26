@@ -380,6 +380,25 @@ test("reset-password: valid token updates the password once, clears the token, a
   assert.notEqual(after.password, "Replay-Passw0rd!bb");
 });
 
+test("reset-password: admin rejects a weak password without consuming the reset token", async () => {
+  const raw = randomBytes(32).toString("hex");
+  seedUsers([
+    adminUser({
+      sessionVersion: 0,
+      resetPasswordToken: hashSecurityToken(raw),
+      resetPasswordExpires: new Date(Date.now() + 30 * 60 * 1000),
+    }),
+  ]);
+
+  const res = await reset({ token: raw, password: "WeakAdmin1!" });
+  assert.equal(res.status, 422);
+
+  const row = userByEmail("admin@example.test");
+  assert.equal(row.password, "hashed:Admin-Pass1!");
+  assert.equal(row.resetPasswordToken, hashSecurityToken(raw));
+  assert.equal(row.sessionVersion, 0);
+});
+
 test("reset-password: unknown and expired tokens are indistinguishable generic 400s", async () => {
   const raw = randomBytes(32).toString("hex");
   seedUsers([
@@ -660,4 +679,23 @@ test("admin users PUT: demoting an admin is allowed when a second active admin r
   assert.equal(audits[0].targetType, "user");
   assert.equal(String(audits[0].targetId), ADMIN2_ID);
   assert.equal(String(audits[0].adminId), ADMIN_ID);
+});
+
+test("sessions stay bound to the original user id after an email is reused", async () => {
+  seedUsers([aliceUser()]);
+  const token = await realAuth.signToken({
+    sub: ALICE_ID,
+    email: "alice@example.test",
+    role: "user",
+    sv: 0,
+  });
+  globalThis.__SMM_TEST_COOKIES__ = {
+    get: (name) => (name === "smm_token" ? { value: token } : undefined),
+  };
+
+  assert.equal((await realAuth.getCurrentUser())?._id, ALICE_ID);
+
+  seedUsers([aliceUser({ _id: "64c0000000000000000000b1" })]);
+  assert.equal(await realAuth.getCurrentUser(), null);
+  delete globalThis.__SMM_TEST_COOKIES__;
 });
