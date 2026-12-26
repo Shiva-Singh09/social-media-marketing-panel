@@ -9,9 +9,11 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
  * server a forged token with an arbitrary email address. This verifies the
  * RS256 signature against Google's published JWKS and checks `iss`/`aud`.
  */
-// GOOGLE_JWKS_URL is a TEST-ONLY override (synthetic JWKS servers). Production
-// always uses Google's published certificates.
-const JWKS_URL = process.env.GOOGLE_JWKS_URL ?? "https://www.googleapis.com/oauth2/v3/certs";
+// GOOGLE_JWKS_URL is a TEST-ONLY override (synthetic JWKS servers).
+const JWKS_URL =
+  process.env.NODE_ENV === "test" && process.env.GOOGLE_JWKS_URL
+    ? process.env.GOOGLE_JWKS_URL
+    : "https://www.googleapis.com/oauth2/v3/certs";
 const JWKS = createRemoteJWKSet(new URL(JWKS_URL));
 
 export type GoogleIdTokenClaims = {
@@ -62,7 +64,7 @@ export async function verifyGoogleIdToken(
   return {
     sub: String(payload.sub),
     email: typeof payload.email === "string" ? payload.email : undefined,
-    email_verified: Boolean(payload.email_verified),
+    email_verified: payload.email_verified === true,
     name: typeof payload.name === "string" ? payload.name : undefined,
     picture: typeof payload.picture === "string" ? payload.picture : undefined,
     nonce,

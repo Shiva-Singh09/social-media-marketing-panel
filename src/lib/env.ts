@@ -1,3 +1,5 @@
+import { isStrongAdminPassword } from "./validators";
+
 /**
  * Central environment validation for P0 secret hygiene.
  *
@@ -10,9 +12,8 @@
  *                             ACCOUNT_ENCRYPTION_KEY, CRON_SECRET, SMM_API_KEY,
  *                             SMTP_HOST/SMTP_USER/SMTP_PASS
  *   OPTIONAL                — Razorpay keys (required only for live payments),
- *                             SMTP (required only for real email),
- *                             SMM_API_KEY (required only for live boosts/status),
- *                             Google OAuth, HEALTH_SECRET, demo seed
+ *                             Google OAuth, HEALTH_SECRET, trusted-proxy and
+ *                             worker tuning settings
  *   DEVELOPMENT ONLY        — demo checkout fallback (non-production only)
  *   PUBLIC/PUBLISHABLE      — NEXT_PUBLIC_RAZORPAY_KEY_ID only (publishable Key ID)
  */
@@ -33,6 +34,11 @@ function looksWeakSecret(value: string): boolean {
   const weakSubstrings = [
     "changethis",
     "change-this",
+    "change_this",
+    "gen_",
+    "placeholder",
+    "replace",
+    "insert",
     "password",
     "secret",
     "test",
@@ -102,8 +108,8 @@ export function validateProductionEnv(): string[] {
     problems.push("ADMIN_EMAIL must be configured with the real bootstrap administrator email.");
   }
   const adminPassword = process.env.ADMIN_PASSWORD ?? "";
-  if (adminPassword.length < 8) {
-    problems.push("ADMIN_PASSWORD is missing or shorter than 8 characters (required to bootstrap the administrator).");
+  if (!isStrongAdminPassword(adminPassword, adminEmail)) {
+    problems.push("ADMIN_PASSWORD must be a non-placeholder password of at least 12 characters using at least three character classes.");
   }
   const frontendUrl = process.env.FRONTEND_URL?.trim() ?? "";
   if (!frontendUrl) {
@@ -117,20 +123,65 @@ export function validateProductionEnv(): string[] {
       problems.push("FRONTEND_URL must be a valid HTTPS URL.");
     }
   }
+  const mongoUri = process.env.MONGODB_URI?.trim() ?? "";
+  if (mongoUri && !/^mongodb(?:\+srv)?:\/\//i.test(mongoUri)) {
+    problems.push("MONGODB_URI must use the mongodb:// or mongodb+srv:// scheme.");
+  }
+  if (mongoUri && /^mongodb(?:\+srv)?:\/\//i.test(mongoUri)) {
+    try {
+      const parsedMongoUri = new URL(mongoUri);
+      if (!parsedMongoUri.hostname) {
+        problems.push("MONGODB_URI must include a MongoDB host.");
+      }
+      if (!parsedMongoUri.pathname || parsedMongoUri.pathname === "/") {
+        problems.push("Production MONGODB_URI must include an explicit database name.");
+      }
+    } catch {
+      problems.push("MONGODB_URI must be a valid MongoDB connection URI.");
+    }
+  }
+  if (
+    mongoUri &&
+    !/^mongodb\+srv:\/\//i.test(mongoUri) &&
+    !/[?&]replicaSet=[^&]+/i.test(mongoUri)
+  ) {
+    problems.push("Production MONGODB_URI must identify a replica set (replicaSet=...) or use an Atlas SRV URI.");
+  }
   const jwt = (process.env.JWT_SECRET ?? process.env.NEXTAUTH_SECRET)?.trim() ?? "";
   if (!jwt) problems.push("JWT_SECRET is missing (required in production).");
   else if (jwt.length < 32 || looksWeakSecret(jwt))
     problems.push("JWT_SECRET must be a strong random value (see .env.example for generation).");
   if (!hasExplicit("ACCOUNT_ENCRYPTION_KEY"))
     problems.push("ACCOUNT_ENCRYPTION_KEY is missing (required in production; no fallback to JWT_SECRET).");
-  else if ((process.env.ACCOUNT_ENCRYPTION_KEY?.trim() ?? "").length < 32)
-    problems.push("ACCOUNT_ENCRYPTION_KEY must be at least 32 characters long.");
+  else if (looksWeakSecret(process.env.ACCOUNT_ENCRYPTION_KEY?.trim() ?? ""))
+    problems.push("ACCOUNT_ENCRYPTION_KEY must be a strong random value (see .env.example for generation).");
   if (!hasExplicit("CRON_SECRET"))
-    problems.push("CRON_SECRET is missing (required in production for /api/posts/process).");
-  else if ((process.env.CRON_SECRET?.trim() ?? "").length < 32)
-    problems.push("CRON_SECRET must be at least 32 characters long.");
+    problems.push("CRON_SECRET is missing (required in production for /api/orders/process and /api/posts/process).");
+  else if (looksWeakSecret(process.env.CRON_SECRET?.trim() ?? ""))
+    problems.push("CRON_SECRET must be a strong random value (see .env.example for generation).");
   if (!hasExplicit("SMM_API_KEY"))
     problems.push("SMM_API_KEY is missing (required in production to process social-media orders).");
+  const providerUrl = process.env.SMM_API_URL?.trim();
+  if (providerUrl) {
+    try {
+      const parsedProviderUrl = new URL(providerUrl);
+      if (
+        parsedProviderUrl.protocol !== "https:" ||
+        parsedProviderUrl.username ||
+        parsedProviderUrl.password
+      ) {
+        problems.push("SMM_API_URL must use HTTPS and must not contain credentials in production.");
+      }
+    } catch {
+      problems.push("SMM_API_URL must be a valid HTTPS URL.");
+    }
+  }
+  if (hasExplicit("GOOGLE_JWKS_URL") || hasExplicit("GOOGLE_TOKEN_URL")) {
+    problems.push("GOOGLE_JWKS_URL and GOOGLE_TOKEN_URL are test-only overrides and must not be set in production.");
+  }
+  if (hasExplicit("GOOGLE_CLIENT_ID") !== hasExplicit("GOOGLE_CLIENT_SECRET")) {
+    problems.push("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together.");
+  }
   const smtpConfigured = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"].every(hasExplicit);
   if (!smtpConfigured)
     problems.push("SMTP_HOST, SMTP_USER, and SMTP_PASS are required in production for account verification and recovery emails.");

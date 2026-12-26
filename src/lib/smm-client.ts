@@ -70,8 +70,24 @@ function providerConfig(): { apiUrl: string; apiKey: string } {
   }
   // The endpoint URL is not a secret; defaulting keeps local setups simple
   // while still allowing self-hosted/white-label providers via .env.
-  const apiUrl = process.env.SMM_API_URL?.trim() || "https://ethicalsmm.com/api/v2";
-  return { apiUrl, apiKey };
+  const configuredUrl = process.env.SMM_API_URL?.trim() || "https://ethicalsmm.com/api/v2";
+  let apiUrl: URL;
+  try {
+    apiUrl = new URL(configuredUrl);
+  } catch {
+    throw new SmmApiError("Social media provider URL is invalid.", "config");
+  }
+  const invalidProtocol =
+    process.env.NODE_ENV === "production"
+      ? apiUrl.protocol !== "https:"
+      : !["https:", "http:"].includes(apiUrl.protocol);
+  if (invalidProtocol || apiUrl.username || apiUrl.password) {
+    throw new SmmApiError(
+      "Social media provider URL must use HTTPS in production and must not contain credentials.",
+      "config",
+    );
+  }
+  return { apiUrl: apiUrl.toString(), apiKey };
 }
 
 type SmmParams = Record<string, string | number | boolean | undefined | null>;

@@ -11,6 +11,23 @@ const passwordSchema = z
   .min(8, "Password must be at least 8 characters")
   .max(72, "Password is too long");
 
+export function isStrongAdminPassword(password: string, email?: string): boolean {
+  const classes = [
+    /[a-z]/.test(password),
+    /[A-Z]/.test(password),
+    /\d/.test(password),
+    /[^A-Za-z0-9]/.test(password),
+  ].filter(Boolean).length;
+
+  return (
+    password.length >= 12 &&
+    password.length <= 72 &&
+    classes >= 3 &&
+    !/password|changethis|change-this|change_this|yourpanel|123456/i.test(password) &&
+    (!email || password.toLowerCase() !== email.toLowerCase())
+  );
+}
+
 export const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(60).transform(sanitize),
   email: emailSchema,

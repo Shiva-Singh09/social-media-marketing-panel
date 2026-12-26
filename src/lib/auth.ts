@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { User as UserModel, type IUser } from "@/db/mongodb-schema";
 import { assertJwtSecretConfigured } from "@/lib/env";
 import { getMaintenanceFlag } from "@/lib/settings";
@@ -127,9 +128,11 @@ export async function getCurrentUser(req?: Request): Promise<IUser | null> {
   if (!token) return null;
   const payload = await verifyToken(token);
   if (!payload) return null;
+  if (!mongoose.isValidObjectId(payload.sub)) return null;
 
-  const user = await UserModel.findOne({ email: payload.email });
+  const user = await UserModel.findById(payload.sub);
   if (!user || user.status === "blocked") return null;
+  if (user.email.toLowerCase() !== payload.email.toLowerCase()) return null;
   // Session-version check: after a password reset / password change the
   // stored version is bumped and older tokens (lower `sv`) stop validating.
   // Legacy users and pre-hardening tokens both normalize to 0, so existing

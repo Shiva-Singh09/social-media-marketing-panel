@@ -63,6 +63,14 @@ export async function register() {
     await checkMongoDBConnected();
      
     console.info("[startup] database connection check passed");
+    if (process.env.NODE_ENV === "production") {
+      const { supportsTransactions } = await import("@/db/transactions");
+      if (!(await supportsTransactions())) {
+        throw new Error(
+          "Production MongoDB must support multi-document transactions; configure a replica set or MongoDB Atlas.",
+        );
+      }
+    }
   } catch (error) {
      
     console.error("[startup] FATAL: database check failed —", error);
@@ -85,7 +93,7 @@ export async function register() {
   // Phase 2C-3: automatic order-worker execution. Starts a bounded, overlap-
   // safe in-process scheduler on Node hosts. The authenticated
   // /api/orders/process endpoint (x-cron-secret) remains the entry point for
-  // external schedulers (Vercel Cron / Linux cron) — set
+  // external HTTP-POST schedulers — set
   // ORDER_WORKER_ENABLED=false there to avoid double-driving.
   const { startOrderWorkerScheduler } = await import("@/lib/worker-scheduler");
   startOrderWorkerScheduler();

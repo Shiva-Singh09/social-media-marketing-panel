@@ -5,6 +5,21 @@
  */
 type MailInput = { to: string; subject: string; html: string };
 
+export function smtpTransportOptions(
+  host: string,
+  user: string,
+  pass: string,
+  port: number,
+) {
+  return {
+    host,
+    port,
+    secure: port === 465,
+    requireTLS: port !== 465,
+    auth: { user, pass },
+  };
+}
+
 export async function sendEmail({ to, subject, html }: MailInput) {
   const host = process.env.SMTP_HOST;
   const user = process.env.SMTP_USER;
@@ -29,12 +44,8 @@ export async function sendEmail({ to, subject, html }: MailInput) {
       console.info(`[mail:fallback] message not delivered to=${to} subject="${subject}"`);
       return { delivered: false as const };
     }
-    const transporter = mod.createTransport({
-      host,
-      port: Number(process.env.SMTP_PORT ?? 587),
-      secure: Number(process.env.SMTP_PORT ?? 587) === 465,
-      auth: { user, pass },
-    });
+    const port = Number(process.env.SMTP_PORT ?? 587);
+    const transporter = mod.createTransport(smtpTransportOptions(host, user, pass, port));
     await transporter.sendMail({ from: `"SMM Panel" <${user}>`, to, subject, html });
     return { delivered: true as const };
   } catch (error) {
