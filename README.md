@@ -7,9 +7,8 @@ support, and a complete admin console.
 > **Stack note.** This project implements the original brief — Next.js + **MongoDB/Mongoose** —
 > as one deployable Next.js app using Route Handlers for the REST API. Every documented
 > endpoint (`/api/auth/*`, `/api/user/*`, `/api/services/*`, `/api/orders`, `/api/payment/*`,
-> `/api/support/*`, `/api/admin/*`) exists and behaves identically. The old PostgreSQL/Drizzle
-> schema (`src/db/schema.ts`) has been kept for reference only; the live data layer lives in
-> `src/db/mongodb-schema.ts`.
+> `/api/support/*`, `/api/admin/*`) is implemented in the live MongoDB data layer at
+> `src/db/mongodb-schema.ts`; no PostgreSQL runtime is used.
 
 ---
 
@@ -63,8 +62,7 @@ support, and a complete admin console.
 Mongoose collections: `users`, `categories`, `services`, `orders`, `transactions`,
 `supportTickets` (with embedded `replies`), `rateLimitBuckets`, `siteSettings`,
 `adminAuditLogs` — a 1:1 translation of the original brief (`creditBalance`, `pricePer1000`,
-`startCount`, `remains`, `razorpayPaymentId`, …). The old Drizzle/Postgres schema remains at
-`src/db/schema.ts` for reference only.
+`startCount`, `remains`, `razorpayPaymentId`, …).
 
 ---
 
@@ -125,7 +123,7 @@ All responses use the envelope `{ success, data, message }`.
   successes and failures are stored.
 - **Orders** — pricing is recalculated server-side and the debit + order + ledger row run inside an
   atomic MongoDB session with a `creditBalance >= cost` guard, so balances can never go negative.
-- **Route protection** — `src/middleware.ts` bounces anonymous users; every API route re-verifies
+- **Route protection** — `src/proxy.ts` bounces anonymous users; every API route re-verifies
   the JWT and the admin role.
 
 ---

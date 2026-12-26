@@ -63,7 +63,7 @@ Copy `.env.example` → `.env` and fill in:
 SMM_API_URL=https://ethicalsmm.com/api/v2
 SMM_API_KEY=your-provider-api-key          # the `key` parameter of the RPC API
 ACCOUNT_ENCRYPTION_KEY=<48-byte hex>       # encrypts social-account tokens at rest
-CRON_SECRET=<random string>                # auth for POST /api/posts/process
+CRON_SECRET=<random string>                # auth for POST /api/orders/process and /api/posts/process
 
 # Generate strong secrets with:
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
