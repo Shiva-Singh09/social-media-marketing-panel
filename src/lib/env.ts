@@ -10,7 +10,7 @@ import { isStrongAdminPassword } from "./validators";
  * Classification used by `.env.example`:
  *   REQUIRED in production  — MONGODB_URI, JWT_SECRET, ADMIN_EMAIL/ADMIN_PASSWORD,
  *                             ACCOUNT_ENCRYPTION_KEY, CRON_SECRET, SMM_API_KEY,
- *                             SMTP_HOST/SMTP_USER/SMTP_PASS
+ *                             SMTP_HOST/SMTP_USER/SMTP_PASS/SMTP_FROM
  *   OPTIONAL                — Razorpay keys (required only for live payments),
  *                             Google OAuth, HEALTH_SECRET, trusted-proxy and
  *                             worker tuning settings
@@ -182,12 +182,15 @@ export function validateProductionEnv(): string[] {
   if (hasExplicit("GOOGLE_CLIENT_ID") !== hasExplicit("GOOGLE_CLIENT_SECRET")) {
     problems.push("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together.");
   }
-  const smtpConfigured = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"].every(hasExplicit);
+  const smtpConfigured = ["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"].every(hasExplicit);
   if (!smtpConfigured)
-    problems.push("SMTP_HOST, SMTP_USER, and SMTP_PASS are required in production for account verification and recovery emails.");
+    problems.push("SMTP_HOST, SMTP_USER, SMTP_PASS, and SMTP_FROM are required in production for account verification and recovery emails.");
+  const smtpFrom = process.env.SMTP_FROM?.trim() ?? "";
+  if (smtpFrom && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtpFrom))
+    problems.push("SMTP_FROM must be a valid Brevo-verified sender email address.");
   const smtpPort = process.env.SMTP_PORT?.trim();
-  if (smtpPort && (!/^\d+$/.test(smtpPort) || Number(smtpPort) < 1 || Number(smtpPort) > 65535))
-    problems.push("SMTP_PORT must be a valid TCP port.");
+  if (smtpPort && (!/^\d+$/.test(smtpPort) || ![465, 587].includes(Number(smtpPort))))
+    problems.push("SMTP_PORT must be either 465 or 587.");
   // Razorpay: keys are optional overall (payments disabled without them), but a
   // webhook secret must never be implicitly derived in production.
   if (hasExplicit("RAZORPAY_KEY_ID") !== hasExplicit("RAZORPAY_KEY_SECRET"))

@@ -7,6 +7,22 @@ type MailInput = {
   html: string;
 };
 
+type SmtpConfig = {
+  host: string;
+  user: string;
+  pass: string;
+  from: string;
+  port: number;
+};
+
+type MailTransport = {
+  sendMail: (opts: SendMailOptions) => Promise<{ messageId?: string }>;
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+let transportPromise: Promise<MailTransport> | undefined;
+let transportCacheKey: string | undefined;
+
 const BRAND = {
   name: "SMM Panel",
   primary: "#635BFF",
@@ -47,7 +63,24 @@ function safeLink(value: string): string {
 
 function getSupportEmail(): string | undefined {
   const email = process.env.SUPPORT_EMAIL?.trim();
-  return email || undefined;
+  return email && EMAIL_PATTERN.test(email) ? email : undefined;
+}
+
+export function getSmtpConfig(): SmtpConfig | { error: string } {
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS;
+  const from = process.env.SMTP_FROM?.trim();
+  const port = Number(process.env.SMTP_PORT ?? 587);
+
+  if (!host || !user || !pass) {
+    return { error: "SMTP_HOST, SMTP_USER, and SMTP_PASS must be configured." };
+  }
+  if (!from) return { error: "SMTP_FROM must be configured with a Brevo-verified sender email address." };
+  if (!EMAIL_PATTERN.test(from)) return { error: "SMTP_FROM must be a valid sender email address." };
+  if (![465, 587].includes(port)) return { error: "SMTP_PORT must be either 465 or 587." };
+
+  return { host, user, pass, from, port };
 }
 
 function emailLayout(options: {
@@ -348,7 +381,50 @@ export function smtpTransportOptions(
     secure: port === 465,
     requireTLS: port !== 465,
     auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
   };
+}
+
+function isSmtpConfig(config: SmtpConfig | { error: string }): config is SmtpConfig {
+  return "host" in config;
+}
+
+async function getTransport(config: SmtpConfig): Promise<MailTransport> {
+  // Module scope is reused by warm serverless instances. The key prevents a
+  // stale transport if an environment is changed in a long-lived process.
+  const cacheKey = `${config.host}:${config.port}:${config.user}:${config.from}`;
+  if (!transportPromise || transportCacheKey !== cacheKey) {
+    transportCacheKey = cacheKey;
+    transportPromise = (async () => {
+      const specifier = "nodemailer";
+      const mod = (await import(specifier).catch(() => null)) as {
+        createTransport?: (opts: Record<string, unknown>) => MailTransport;
+      } | null;
+      if (!mod?.createTransport) throw new Error("nodemailer_unavailable");
+      return mod.createTransport(
+        smtpTransportOptions(config.host, config.user, config.pass, config.port),
+      );
+    })();
+  }
+
+  try {
+    return await transportPromise;
+  } catch (error) {
+    transportPromise = undefined;
+    transportCacheKey = undefined;
+    throw error;
+  }
+}
+
+function mailErrorCode(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown_failure";
+  if (error.message === "nodemailer_unavailable") return error.message;
+  const candidate = error as Error & { code?: unknown; responseCode?: unknown };
+  if (typeof candidate.code === "string") return candidate.code;
+  if (typeof candidate.responseCode === "number") return `smtp_${candidate.responseCode}`;
+  return "transport_failure";
 }
 
 function htmlToText(html: string): string {
@@ -373,49 +449,21 @@ export async function sendEmail({
   subject,
   html,
 }: MailInput) {
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM;
-
-  if (!host || !user || !pass || !from) {
-    console.error(
-      "[mail:error] Required SMTP configuration is missing.",
-    );
+  const config = getSmtpConfig();
+  if (!isSmtpConfig(config)) {
+    console.error("[mail:error] configuration", { reason: config.error });
     return { delivered: false as const };
   }
 
   try {
-    const specifier = "nodemailer";
-    const mod = (await import(specifier).catch(() => null)) as {
-      createTransport?: (opts: Record<string, unknown>) => {
-        sendMail: (opts: SendMailOptions) => Promise<{
-          messageId?: string;
-        }>;
-      };
-    } | null;
-
-    if (!mod?.createTransport) {
-      console.error("[mail:error] Nodemailer is unavailable.");
-      return { delivered: false as const };
-    }
-
-    const port = Number(process.env.SMTP_PORT ?? 587);
-
-    if (![465, 587].includes(port)) {
-      throw new Error("Unsupported SMTP port.");
-    }
-
-    const transporter = mod.createTransport(
-      smtpTransportOptions(host, user, pass, port),
-    );
+    const transporter = await getTransport(config);
 
     const supportEmail = getSupportEmail();
 
     const result = await transporter.sendMail({
       from: {
         name: BRAND.name,
-        address: from,
+        address: config.from,
       },
       to,
       subject,
@@ -424,7 +472,7 @@ export async function sendEmail({
       ...(supportEmail ? { replyTo: supportEmail } : {}),
     });
 
-    console.info("[mail:sent]", {
+    console.info("[mail:accepted]", {
       messageId: result.messageId,
     });
 
@@ -433,7 +481,8 @@ export async function sendEmail({
       messageId: result.messageId,
     };
   } catch (error) {
-    console.error("[mail:error]", error);
+    // Do not log provider responses: they can include recipient/action URLs.
+    console.error("[mail:error] transport", { code: mailErrorCode(error) });
     return { delivered: false as const };
   }
 }
